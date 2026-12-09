@@ -3,249 +3,57 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Your medications</title>
+  <title>Signing in…</title>
   <style>
-    :root {
-      --bg: #ffffff;
-      --surface: #f4f7f8;
-      --ink: #1b2a33;
-      --muted: #4a5b65;
-      --line: #b9c6cd;
-      --accent: #0b5c73;
-      --error-bg: #fdf1f0;
-      --error-line: #8f1d14;
-    }
-    * { box-sizing: border-box; }
+    body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; font-size: 1.125rem; margin: 2rem 1rem; color: #1b2a33; }
     [hidden] { display: none !important; }
-    body {
-      margin: 0;
-      font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
-      font-size: 1.125rem;
-      line-height: 1.55;
-      color: var(--ink);
-      background: var(--bg);
-    }
-    main { max-width: 48rem; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
-    h1 { font-size: 1.75rem; line-height: 1.2; margin: 0 0 1.5rem; }
-    a, button { color: var(--accent); }
-    a:focus-visible, button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-    button {
-      font: inherit; background: var(--bg); border: 2px solid var(--accent);
-      border-radius: 6px; padding: 0.5rem 1rem; min-height: 44px; cursor: pointer;
-    }
-    .links { list-style: none; padding: 0; margin: 1rem 0; display: grid; gap: 0.75rem; }
-    .links a { display: inline-block; padding: 0.5rem 0; min-height: 44px; }
-
-    table { width: 100%; border-collapse: collapse; }
-    caption { text-align: left; color: var(--muted); font-size: 1rem; padding-bottom: 0.5rem; }
-    th, td { text-align: left; vertical-align: top; padding: 0.75rem 0.5rem; border-bottom: 1px solid var(--line); }
-    thead th { font-size: 1rem; color: var(--muted); }
-    tbody th { font-weight: 600; }
-    .none { color: var(--muted); font-style: italic; }
-
-    .message { padding: 0.75rem 1rem; background: var(--surface); border-left: 6px solid var(--accent); margin: 1rem 0; }
-    .message.error { background: var(--error-bg); border-left-color: var(--error-line); }
-    .message strong { display: block; }
-
-    .signout { margin-top: 2.5rem; }
-
-    @media (max-width: 36rem) {
-      th, td { padding: 0.6rem 0.25rem; font-size: 1rem; }
-    }
+    .error { padding: .75rem 1rem; background: #fdf1f0; border-left: 6px solid #8f1d14; max-width: 40rem; }
+    a { color: #0b5c73; }
   </style>
 </head>
 <body>
-<main>
+  <p id="status" role="status">Signing you in…</p>
+  <div id="error" class="error" role="alert" hidden></div>
 
-  <p id="loading" role="status">Loading…</p>
+  <script src="https://cdn.jsdelivr.net/npm/fhirclient@2.5.2/build/fhir-client.js"></script>
+  <script>
+    var CLIENT_ID = "my_web_app";
+    var DEFAULT_FHIR_SERVER = "https://launch.smarthealthit.org/v/r4/fhir";
+    var SCOPE = "launch/patient patient/MedicationRequest.read patient/Medication.read";
 
-  <!-- Signed-out view -->
-  <section id="signed-out" hidden>
-    <h1>Your medications</h1>
-    <p>Sign in to see your medications.</p>
-    <ul class="links">
-      <li><a href="launch.html">Sign in</a></li>
-      <!-- TODO: point this href at your existing health-check page or URL. -->
-      <li><a href="health.html">Check app status</a></li>
-    </ul>
-  </section>
-
-  <!-- Signed-in view -->
-  <div id="signed-in" hidden>
-    <h1>Your medications</h1>
-
-    <section id="meds-section" aria-busy="true">
-      <p id="meds-loading" role="status">Loading your medications…</p>
-      <div id="meds-error" class="message error" role="alert" hidden></div>
-      <div id="meds-empty" class="message" hidden>
-        <strong>No medications to show</strong>
-        This patient has no medication records.
-      </div>
-      <table id="meds-table" hidden>
-        <caption>Medications on record. Active medications are listed first.</caption>
-        <thead>
-          <tr>
-            <th scope="col">Medication</th>
-            <th scope="col">Directions</th>
-            <th scope="col">Status</th>
-            <th scope="col">Prescribed</th>
-          </tr>
-        </thead>
-        <tbody id="meds-body"></tbody>
-      </table>
-    </section>
-
-    <div class="signout"><button type="button" id="signout">Sign out</button></div>
-  </div>
-
-</main>
-
-<script src="https://cdn.jsdelivr.net/npm/fhirclient@2.5.2/build/fhir-client.js"></script>
-<script>
-  function el(id) { return document.getElementById(id); }
-  function show(id) { el(id).hidden = false; }
-  function hide(id) { el(id).hidden = true; }
-
-  // ---------- Fetch ----------
-
-  function fetchMedications(client) {
-    var url = 'MedicationRequest?patient=' + encodeURIComponent(client.patient.id) +
-      '&_include=MedicationRequest:medication&_count=100';
-    return client.request(url).then(function (bundle) {
-      var entries = (bundle && bundle.entry) ? bundle.entry : [];
-      var requests = [], medications = {};
-      entries.forEach(function (e) {
-        var r = e && e.resource;
-        if (!r) return;
-        if (r.resourceType === 'MedicationRequest') requests.push(r);
-        else if (r.resourceType === 'Medication' && r.id) medications['Medication/' + r.id] = r;
-      });
-      return { requests: requests, medications: medications };
-    });
-  }
-
-  // ---------- Helpers ----------
-
-  function conceptText(cc) {
-    if (!cc) return '';
-    if (cc.text) return cc.text;
-    var codings = cc.coding || [];
-    for (var i = 0; i < codings.length; i++) {
-      if (codings[i].display) return codings[i].display;
+    function fail(message) {
+      document.getElementById("status").hidden = true;
+      var box = document.getElementById("error");
+      box.textContent = "Error: " + message;
+      box.hidden = false;
     }
-    return '';
-  }
 
-  function medicationName(req, medications) {
-    var name = conceptText(req.medicationCodeableConcept);
-    if (name) return name;
-    var ref = req.medicationReference;
-    if (ref) {
-      var target = null;
-      if (ref.reference && ref.reference.charAt(0) === '#') {
-        target = (req.contained || []).find(function (c) { return c.id === ref.reference.slice(1); });
-      } else if (ref.reference) {
-        var key = ref.reference.replace(/^.*\/(Medication\/[^\/]+)$/, '$1');
-        target = medications[key] || null;
+    try {
+      if (window.location.protocol !== "http:" && window.location.protocol !== "https:") {
+        throw new Error("This page must be opened from a web server (http:// or https://), not from a file. " +
+          "Run 'python3 -m http.server 8000' in this folder and open http://localhost:8000/launch.html");
       }
-      if (target) name = conceptText(target.code);
-      if (name) return name;
-      if (ref.display) return ref.display;
+      if (typeof FHIR === "undefined" || !FHIR.oauth2) {
+        throw new Error("The fhirclient script did not load. Check your internet connection and any ad blocker, then reload.");
+      }
+
+      var options = {
+        clientId: CLIENT_ID,
+        scope: SCOPE,
+        redirectUri: new URL("index.html", window.location.href).href
+      };
+      if (!new URLSearchParams(window.location.search).get("iss")) {
+        options.fhirServiceUrl = DEFAULT_FHIR_SERVER;
+      }
+
+      FHIR.oauth2.authorize(options).catch(function (err) {
+        console.error(err);
+        fail("sign-in could not start. " + (err && err.message ? err.message : ""));
+      });
+    } catch (err) {
+      console.error(err);
+      fail(err.message);
     }
-    return 'Medication name not available';
-  }
-
-  function directions(req) {
-    var parts = (req.dosageInstruction || []).map(function (d) {
-      return d.text || d.patientInstruction || '';
-    }).filter(Boolean);
-    return parts.join('; ');
-  }
-
-  function formatDate(value) {
-    if (!value) return '';
-    var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
-    if (!m) return value;
-    var d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-    return d.toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
-  }
-
-  function statusLabel(status) {
-    if (!status) return 'Not recorded';
-    var map = {
-      'active': 'Active', 'on-hold': 'On hold', 'cancelled': 'Cancelled', 'completed': 'Completed',
-      'entered-in-error': 'Entered in error', 'stopped': 'Stopped', 'draft': 'Draft', 'unknown': 'Unknown'
-    };
-    return map[status] || status;
-  }
-
-  // ---------- Render ----------
-
-  function addCell(tr, text, emptyText, header) {
-    var c = document.createElement(header ? 'th' : 'td');
-    if (header) c.scope = 'row';
-    if (text) {
-      c.textContent = text;
-    } else {
-      c.className = 'none';
-      c.textContent = emptyText;
-    }
-    tr.appendChild(c);
-  }
-
-  function renderMedications(data) {
-    hide('meds-loading');
-    el('meds-section').setAttribute('aria-busy', 'false');
-
-    var list = data.requests.filter(function (r) { return r.status !== 'entered-in-error'; });
-    if (!list.length) { show('meds-empty'); return; }
-
-    list.sort(function (a, b) {
-      var aa = a.status === 'active' ? 0 : 1, bb = b.status === 'active' ? 0 : 1;
-      if (aa !== bb) return aa - bb;
-      return (b.authoredOn || '').localeCompare(a.authoredOn || '');
-    });
-
-    var body = el('meds-body');
-    body.innerHTML = '';
-    list.forEach(function (req) {
-      var tr = document.createElement('tr');
-      addCell(tr, medicationName(req, data.medications), 'Not recorded', true);
-      addCell(tr, directions(req), 'Not recorded');
-      addCell(tr, statusLabel(req.status), 'Not recorded');
-      addCell(tr, formatDate(req.authoredOn), '—');
-      body.appendChild(tr);
-    });
-    show('meds-table');
-  }
-
-  function renderError() {
-    hide('meds-loading');
-    el('meds-section').setAttribute('aria-busy', 'false');
-    el('meds-error').textContent = 'Error: we could not load your medications. Please refresh the page or sign in again.';
-    show('meds-error');
-  }
-
-  // ---------- Page flow ----------
-
-  function signOut() {
-    try { sessionStorage.clear(); } catch (e) { /* storage unavailable */ }
-    window.location.href = 'index.html';
-  }
-
-  function showSignedOut() {
-    hide('loading');
-    show('signed-out');
-  }
-
-  function onReady(client) {
-    hide('loading');
-    show('signed-in');
-    el('signout').addEventListener('click', signOut);
-    fetchMedications(client).then(renderMedications).catch(renderError);
-  }
-
-  FHIR.oauth2.ready().then(onReady, showSignedOut);
-</script>
+  </script>
 </body>
 </html>
