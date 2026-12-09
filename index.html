@@ -108,9 +108,6 @@
 
   // ---------- Fetch ----------
 
-  // MedicationRequest for this patient, plus any referenced Medication
-  // resources (_include) so names can be resolved when the request only
-  // points at a Medication. Returns { requests: [...], medications: {id: res} }.
   function fetchMedications(client) {
     var url = 'MedicationRequest?patient=' + encodeURIComponent(client.patient.id) +
       '&_include=MedicationRequest:medication&_count=100';
@@ -139,8 +136,6 @@
     return '';
   }
 
-  // Works out the medication name from medicationCodeableConcept, a contained
-  // Medication, an included Medication, or the reference's display text.
   function medicationName(req, medications) {
     var name = conceptText(req.medicationCodeableConcept);
     if (name) return name;
@@ -202,11 +197,9 @@
     hide('meds-loading');
     el('meds-section').setAttribute('aria-busy', 'false');
 
-    // Entered-in-error records are not real prescriptions, so leave them out.
     var list = data.requests.filter(function (r) { return r.status !== 'entered-in-error'; });
     if (!list.length) { show('meds-empty'); return; }
 
-    // Active first, then newest first.
     list.sort(function (a, b) {
       var aa = a.status === 'active' ? 0 : 1, bb = b.status === 'active' ? 0 : 1;
       if (aa !== bb) return aa - bb;
