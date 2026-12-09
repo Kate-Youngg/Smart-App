@@ -1,384 +1,230 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Your active medications</title>
-
+  <title>Your health record</title>
   <style>
     :root {
-      --bg: #fff;
+      --bg: #ffffff;
       --surface: #f4f7f8;
       --ink: #1b2a33;
       --muted: #4a5b65;
       --line: #b9c6cd;
       --accent: #0b5c73;
+      --error-bg: #fdf1f0;
+      --error-line: #8f1d14;
     }
-
     * { box-sizing: border-box; }
     [hidden] { display: none !important; }
-
     body {
       margin: 0;
-      font-family: system-ui, sans-serif;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
       font-size: 1.125rem;
       line-height: 1.55;
       color: var(--ink);
+      background: var(--bg);
     }
-
-    main {
-      max-width: 48rem;
-      margin: auto;
-      padding: 2rem 1rem 3rem;
-    }
-
-    h1 { font-size: 1.75rem; }
-
-    table {
-      width: 100%;
-      border-collapse: collapse;
-    }
-
-    caption {
-      text-align: left;
-      color: var(--muted);
-      padding-bottom: .5rem;
-    }
-
-    th, td {
-      text-align: left;
-      vertical-align: top;
-      padding: .75rem .5rem;
-      border-bottom: 1px solid var(--line);
-    }
-
-    thead th { color: var(--muted); font-size: 1rem; }
-    tbody th { font-weight: 600; }
-
-    .message {
-      padding: 1rem;
-      background: var(--surface);
-      border-left: 5px solid var(--accent);
-      margin: 1rem 0;
-    }
-
-    .error {
-      background: #fdf1f0;
-      border-color: #8f1d14;
-    }
-
-    .none {
-      color: var(--muted);
-      font-style: italic;
-    }
-
+    main { max-width: 42rem; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
+    h1 { font-size: 1.75rem; line-height: 1.2; margin: 0 0 1.5rem; }
+    h2 { font-size: 1.25rem; margin: 2rem 0 0.75rem; padding-bottom: 0.4rem; border-bottom: 2px solid var(--accent); }
+    a, button { color: var(--accent); }
+    a:focus-visible, button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
     button {
-      font: inherit;
-      padding: .6rem 1rem;
-      border: 2px solid var(--accent);
-      border-radius: 6px;
-      background: white;
-      color: var(--accent);
-      cursor: pointer;
-      min-height: 44px;
+      font: inherit; background: var(--bg); border: 2px solid var(--accent);
+      border-radius: 6px; padding: 0.5rem 1rem; min-height: 44px; cursor: pointer;
     }
+    .links { list-style: none; padding: 0; margin: 1rem 0; display: grid; gap: 0.75rem; }
+    .links a { display: inline-block; padding: 0.5rem 0; min-height: 44px; }
 
-    .signout { margin-top: 2rem; }
+    dl.identity { display: grid; grid-template-columns: max-content 1fr; gap: 0.5rem 1.25rem; margin: 0; }
+    dl.identity dt { font-weight: 600; color: var(--muted); }
+    dl.identity dd { margin: 0; }
 
-    @media (max-width: 36rem) {
-      th, td { font-size: .9rem; padding: .6rem .25rem; }
+    table { width: 100%; border-collapse: collapse; }
+    caption { text-align: left; color: var(--muted); font-size: 1rem; padding-bottom: 0.5rem; }
+    th, td { text-align: left; vertical-align: top; padding: 0.75rem 0.5rem; border-bottom: 1px solid var(--line); }
+    thead th { font-size: 1rem; color: var(--muted); }
+    tbody th { font-weight: 600; }
+    .value { font-weight: 600; white-space: nowrap; }
+    .none { color: var(--muted); font-style: italic; }
+
+    .message { padding: 0.75rem 1rem; background: var(--surface); border-left: 6px solid var(--accent); margin: 1rem 0; }
+    .message.error { background: var(--error-bg); border-left-color: var(--error-line); }
+    .message strong { display: block; }
+
+    .signout { margin-top: 2.5rem; }
+
+    @media (max-width: 30rem) {
+      dl.identity { grid-template-columns: 1fr; gap: 0; }
+      dl.identity dd { margin-bottom: 0.75rem; }
+      th, td { padding: 0.6rem 0.25rem; }
+      .value { white-space: normal; }
     }
   </style>
 </head>
-
 <body>
 <main>
 
-  <p id="loading" role="status">Loading your health information...</p>
+  <p id="loading" role="status">Loading your record…</p>
 
-  <section id="app" hidden>
-    <h1>Your active medications</h1>
+  <!-- Signed-out view -->
+  <section id="signed-out" hidden>
+    <h1>Your health record</h1>
+    <p>Sign in to see your recent results and active medications.</p>
+    <ul class="links">
+      <li><a href="launch.html">Sign in</a></li>
+      <!-- TODO: point this href at your existing health-check page or URL. -->
+      <li><a href="health.html">Check app status</a></li>
+    </ul>
+  </section>
 
-    <section id="meds-section" aria-busy="true">
+  <!-- Signed-in view -->
+  <div id="signed-in" hidden>
+    <h1>Your health record</h1>
 
-      <p id="meds-loading" role="status">
-        Loading your medications...
-      </p>
+    <section aria-labelledby="identity-heading">
+      <h2 id="identity-heading">About you</h2>
+      <div id="identity-error" class="message error" role="alert" hidden></div>
+      <dl class="identity" id="identity">
+        <dt>Name</dt><dd id="id-name"></dd>
+        <dt>Gender</dt><dd id="id-gender"></dd>
+        <dt>Birth date</dt><dd id="id-birth"></dd>
+        <dt>Age</dt><dd id="id-age"></dd>
+      </dl>
+    </section>
 
-      <div id="meds-error" class="message error"
-           role="alert" hidden></div>
+    <section aria-labelledby="results-heading" aria-busy="true" id="results-section">
+      <h2 id="results-heading">Recent results</h2>
+      <p id="results-loading" role="status">Loading your results…</p>
+      <div id="results-error" class="message error" role="alert" hidden></div>
+      <div id="results-empty" class="message" hidden>
+        <strong>No results to show</strong>
+        This patient has no matching observations.
+      </div>
+      <table id="results-table" hidden>
+        <caption>Most recent result for each measurement.</caption>
+        <thead>
+          <tr><th scope="col">Measurement</th><th scope="col">Result</th><th scope="col">Date</th></tr>
+        </thead>
+        <tbody id="results-body"></tbody>
+      </table>
+    </section>
 
+    <section aria-labelledby="meds-heading" aria-busy="true" id="meds-section">
+      <h2 id="meds-heading">Active medications</h2>
+      <p id="meds-loading" role="status">Loading your active medications…</p>
+      <div id="meds-error" class="message error" role="alert" hidden></div>
       <div id="meds-empty" class="message" hidden>
         <strong>No active medications</strong>
-        There are currently no active medications on record.
+        This patient has no active medication orders on file.
       </div>
-
       <table id="meds-table" hidden>
-        <caption>Active medications on record.</caption>
+        <caption>Current prescriptions with an active status.</caption>
         <thead>
-          <tr>
-            <th scope="col">Medication</th>
-            <th scope="col">Directions</th>
-            <th scope="col">Prescribed</th>
-          </tr>
+          <tr><th scope="col">Medication</th><th scope="col">Instructions</th><th scope="col">Prescribed</th></tr>
         </thead>
         <tbody id="meds-body"></tbody>
       </table>
     </section>
 
-    <div class="signout">
-      <button id="signout" type="button">Sign out</button>
-    </div>
-  </section>
+    <div class="signout"><button type="button" id="signout">Sign out</button></div>
+  </div>
 
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/fhirclient@2.5.2/build/fhir-client.js"></script>
-
 <script>
-(function () {
+  var LOINC = 'http://loinc.org';
+  var CODES_HEIGHT = ['8302-2', '3137-7'];
+  var CODE_SYSTOLIC = '8480-6';
+  var CODE_DIASTOLIC = '8462-4';
+  var CODE_BP_PANEL = '85354-9';
+  var CODES_HDL = ['2085-9'];
+  var CODES_LDL = ['13457-7', '2089-1', '18262-6'];
 
-  var params = new URLSearchParams(window.location.search);
+  function el(id) { return document.getElementById(id); }
+  function show(id) { el(id).hidden = false; }
+  function hide(id) { el(id).hidden = true; }
 
-  function el(id) {
-    return document.getElementById(id);
-  }
+  // ---------- Patient identity ----------
 
-  function show(id) {
-    el(id).hidden = false;
-  }
-
-  function hide(id) {
-    el(id).hidden = true;
-  }
-
-  function errorMessage(message) {
-    hide("loading");
-    show("app");
-    hide("meds-loading");
-
-    el("meds-section").setAttribute("aria-busy", "false");
-    el("meds-error").textContent = message;
-    show("meds-error");
-  }
-
-  // If the page is opened directly, start the launch process.
-  // Do not redirect an authorization callback.
-  if (params.has("error")) {
-    errorMessage(
-      params.get("error_description") ||
-      params.get("error")
-    );
-    return;
-  }
-
-  if (!params.has("code") || !params.has("state")) {
-    window.location.replace(
-      "launch.html" + window.location.search
-    );
-    return;
-  }
-
-  function conceptText(concept) {
-    if (!concept) return "";
-    if (concept.text) return concept.text;
-
-    var codings = concept.coding || [];
-
-    for (var i = 0; i < codings.length; i++) {
-      if (codings[i].display) return codings[i].display;
-    }
-
-    return "";
-  }
-
-  function medicationName(request, medications) {
-    var name = conceptText(request.medicationCodeableConcept);
-
-    if (name) return name;
-
-    var ref = request.medicationReference;
-
-    if (ref) {
-      var target = null;
-
-      if (ref.reference) {
-        if (ref.reference.charAt(0) === "#") {
-          target = (request.contained || []).find(function(item) {
-            return item.id === ref.reference.slice(1);
-          });
-        } else {
-          var key = ref.reference.replace(
-            /^.*\/(Medication\/[^\/]+)$/,
-            "$1"
-          );
-          target = medications[key] || null;
-        }
-      }
-
-      if (target) name = conceptText(target.code);
-      if (name) return name;
-      if (ref.display) return ref.display;
-    }
-
-    return "Medication name not available";
-  }
-
-  function directions(request) {
-    return (request.dosageInstruction || [])
-      .map(function(d) {
-        return d.text || d.patientInstruction || "";
-      })
-      .filter(Boolean)
-      .join("; ");
+  function formatName(patient) {
+    var names = Array.isArray(patient && patient.name) ? patient.name : [];
+    if (!names.length) return 'Name not available';
+    var chosen = names.find(function (n) { return n && n.use === 'official'; }) || names[0] || {};
+    if (chosen.text) return chosen.text;
+    var given = Array.isArray(chosen.given) ? chosen.given : [];
+    var parts = [].concat(chosen.prefix || [], given, chosen.family ? [chosen.family] : [], chosen.suffix || [])
+      .filter(Boolean);
+    return parts.length ? parts.join(' ') : 'Name not available';
   }
 
   function formatDate(value) {
-    if (!value) return "";
+    if (!value) return '';
+    var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+    if (!m) return value;
+    var d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    return d.toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+  }
 
-    var match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
-    if (!match) return value;
+  function formatAge(birthDate) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(birthDate || '');
+    if (!m) return 'Not available';
+    var now = new Date();
+    var age = now.getFullYear() - Number(m[1]);
+    var beforeBirthday = (now.getMonth() + 1 < Number(m[2])) ||
+      (now.getMonth() + 1 === Number(m[2]) && now.getDate() < Number(m[3]));
+    if (beforeBirthday) age -= 1;
+    return age >= 0 ? age + ' years' : 'Not available';
+  }
 
-    return new Date(
-      Number(match[1]),
-      Number(match[2]) - 1,
-      Number(match[3])
-    ).toLocaleDateString(undefined, {
-      year: "numeric",
-      month: "long",
-      day: "numeric"
+  function renderIdentity(patient) {
+    el('id-name').textContent = formatName(patient);
+    var gender = patient.gender ? patient.gender.charAt(0).toUpperCase() + patient.gender.slice(1) : 'Not recorded';
+    el('id-gender').textContent = gender;
+    el('id-birth').textContent = patient.birthDate ? formatDate(patient.birthDate) : 'Not recorded';
+    el('id-age').textContent = formatAge(patient.birthDate);
+  }
+
+  // ---------- Observations ----------
+
+  function fetchObservations(client) {
+    var all = [].concat(CODES_HEIGHT, [CODE_BP_PANEL, CODE_SYSTOLIC, CODE_DIASTOLIC], CODES_HDL, CODES_LDL);
+    var codes = all.map(function (c) { return LOINC + '|' + c; }).join(',');
+    // Sorted newest first so page 1 always holds the most recent results.
+    var url = 'Observation?patient=' + encodeURIComponent(client.patient.id) +
+      '&code=' + encodeURIComponent(codes) + '&_sort=-date&_count=100';
+    return client.request(url).then(function (bundle) {
+      return (bundle && bundle.entry ? bundle.entry : [])
+        .map(function (e) { return e.resource; })
+        .filter(function (r) { return r && r.resourceType === 'Observation'; });
     });
   }
 
-  function addCell(row, value, emptyText, header) {
-    var cell = document.createElement(header ? "th" : "td");
-
-    if (header) cell.scope = "row";
-
-    if (value) {
-      cell.textContent = value;
-    } else {
-      cell.className = "none";
-      cell.textContent = emptyText;
-    }
-
-    row.appendChild(cell);
+  function obsDate(obs) {
+    return obs.effectiveDateTime || (obs.effectivePeriod && obs.effectivePeriod.start) || obs.issued || '';
   }
 
-  function fetchMedications(client) {
-    var patientId = client.patient.id;
-
-    if (!patientId) {
-      throw new Error("No patient was selected.");
-    }
-
-    var url =
-      "MedicationRequest?patient=" +
-      encodeURIComponent(patientId) +
-      "&status=active&_include=MedicationRequest:medication&_count=100";
-
-    return client.request(url).then(function(bundle) {
-      var requests = [];
-      var medications = {};
-
-      (bundle.entry || []).forEach(function(entry) {
-        var resource = entry.resource;
-        if (!resource) return;
-
-        if (resource.resourceType === "MedicationRequest") {
-          requests.push(resource);
-        } else if (
-          resource.resourceType === "Medication" && resource.id
-        ) {
-          medications["Medication/" + resource.id] = resource;
-        }
-      });
-
-      return {
-        requests: requests,
-        medications: medications
-      };
-    });
+  function hasCode(concept, code) {
+    var codings = (concept && concept.coding) || [];
+    return codings.some(function (c) { return c.system === LOINC && c.code === code; });
   }
 
-  function renderMedications(data) {
-    hide("meds-loading");
-
-    el("meds-section").setAttribute("aria-busy", "false");
-
-    var list = data.requests.filter(function(request) {
-      return request.status === "active";
-    });
-
-    if (!list.length) {
-      show("meds-empty");
-      return;
-    }
-
-    list.sort(function(a, b) {
-      return (b.authoredOn || "").localeCompare(a.authoredOn || "");
-    });
-
-    var body = el("meds-body");
-    body.replaceChildren();
-
-    list.forEach(function(request) {
-      var row = document.createElement("tr");
-
-      addCell(row, medicationName(request, data.medications),
-        "Not recorded", true);
-
-      addCell(row, directions(request), "Not recorded", false);
-
-      addCell(row, formatDate(request.authoredOn),
-        "Not recorded", false);
-
-      body.appendChild(row);
-    });
-
-    show("meds-table");
+  function hasAnyCode(concept, codes) {
+    return codes.some(function (code) { return hasCode(concept, code); });
   }
 
-  function startApp(client) {
-    if (!client || !client.patient || !client.patient.id) {
-      throw new Error("No patient information was returned.");
-    }
-
-    hide("loading");
-    show("app");
-
-    fetchMedications(client)
-      .then(renderMedications)
-      .catch(function(error) {
-        errorMessage(
-          "We could not load your medications: " + error.message
-        );
-      });
+  function latest(list, test) {
+    var matches = list.filter(test);
+    matches.sort(function (a, b) { return obsDate(b).localeCompare(obsDate(a)); });
+    return matches[0] || null;
   }
 
-  el("signout").addEventListener("click", function() {
-    window.location.replace("launch.html");
-  });
-
-  if (!window.FHIR || !FHIR.oauth2) {
-    errorMessage("FHIR library failed to load.");
-    return;
+  function quantityParts(q) {
+    if (!q || q.value === undefined || q.value === null) return null;
+    return { value: q.value, unit: q.unit || q.code || '' };
   }
 
-  FHIR.oauth2.ready()
-    .then(startApp)
-    .catch(function(error) {
-      console.error("SMART authorization error:", error);
-
-      errorMessage(
-        "Authorization could not be completed: " +
-        (error.message || String(error))
-      );
-    });
-
-})();
-</script>
-
-</body>
-</html>
+  // Latest observation across a list of equivalent codes, e.g. "170 cm".
+  function simpleResult(list, codes
