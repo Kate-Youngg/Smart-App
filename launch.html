@@ -7,51 +7,49 @@
   <title>Connecting to your health record</title>
 </head>
 <body>
-  <p id="status" role="status">Connecting to your health record...</p>
-  <div id="error" role="alert" hidden></div>
+  <p id="status">Connecting to your health record...</p>
+  <p id="error" role="alert" hidden></p>
 
   <script src="https://cdn.jsdelivr.net/npm/fhirclient@2.5.2/build/fhir-client.js"></script>
 
   <script>
-    var CLIENT_ID = "my_web_app";
+    (function () {
+      var CLIENT_ID = "my_web_app";
+      var SERVER = "https://launch.smarthealthit.org/v/r4/fhir";
 
-    var SCOPE =
-      "launch openid fhirUser patient/MedicationRequest.read patient/Medication.read";
+      var params = new URLSearchParams(window.location.search);
+      var ehrLaunch = params.has("iss") && params.has("launch");
 
-    function showError(message) {
-      document.getElementById("status").hidden = true;
-      var box = document.getElementById("error");
-      box.textContent = "Unable to connect: " + message;
-      box.hidden = false;
-    }
-
-    try {
-      if (!window.location.search.includes("iss=")) {
-        throw new Error(
-          "Please launch this app through the SMART Health IT sandbox."
-        );
-      }
-
-      if (typeof FHIR === "undefined" || !FHIR.oauth2) {
-        throw new Error("FHIR library failed to load.");
-      }
-
-      FHIR.oauth2.authorize({
+      var options = {
         clientId: CLIENT_ID,
-        scope: SCOPE,
-        redirectUri: new URL(
-          "index.html",
-          window.location.href
-        ).href
-      }).catch(function(error) {
-        console.error(error);
-        showError(error.message || "Authorization failed.");
-      });
+        scope: ehrLaunch
+          ? "launch openid fhirUser patient/MedicationRequest.read patient/Medication.read"
+          : "launch/patient openid fhirUser patient/MedicationRequest.read patient/Medication.read",
+        redirectUri: new URL("index.html", window.location.href).href
+      };
 
-    } catch (error) {
-      console.error(error);
-      showError(error.message);
-    }
+      // Standalone launch uses the default SMART sandbox.
+      // EHR launch receives its server and launch context in the URL.
+      if (!ehrLaunch) {
+        options.iss = params.get("iss") || SERVER;
+      }
+
+      function showError(error) {
+        document.getElementById("status").hidden = true;
+        var box = document.getElementById("error");
+        box.textContent = "Unable to sign in: " +
+          (error.message || String(error));
+        box.hidden = false;
+        console.error(error);
+      }
+
+      if (!window.FHIR || !FHIR.oauth2) {
+        showError(new Error("FHIR library did not load."));
+        return;
+      }
+
+      FHIR.oauth2.authorize(options).catch(showError);
+    })();
   </script>
 </body>
 </html>
