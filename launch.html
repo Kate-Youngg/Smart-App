@@ -1,58 +1,56 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Signing in…</title>
-  <style>
-    body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; font-size: 1.125rem; margin: 2rem 1rem; color: #1b2a33; }
-    [hidden] { display: none !important; }
-    .error { padding: .75rem 1rem; background: #fdf1f0; border-left: 6px solid #8f1d14; max-width: 40rem; }
-    a { color: #0b5c73; }
-  </style>
+  <title>Connecting to your health record</title>
 </head>
 <body>
-  <p id="status" role="status">Signing you in…</p>
-  <div id="error" class="error" role="alert" hidden></div>
+  <p id="status" role="status">Connecting to your health record...</p>
+  <div id="error" role="alert" hidden></div>
 
   <script src="https://cdn.jsdelivr.net/npm/fhirclient@2.5.2/build/fhir-client.js"></script>
+
   <script>
     var CLIENT_ID = "my_web_app";
-    var DEFAULT_FHIR_SERVER = "https://launch.smarthealthit.org/v/r4/fhir";
-    var SCOPE = "launch/patient patient/MedicationRequest.read patient/Medication.read";
 
-    function fail(message) {
+    var SCOPE =
+      "launch openid fhirUser patient/MedicationRequest.read patient/Medication.read";
+
+    function showError(message) {
       document.getElementById("status").hidden = true;
       var box = document.getElementById("error");
-      box.textContent = "Error: " + message;
+      box.textContent = "Unable to connect: " + message;
       box.hidden = false;
     }
 
     try {
-      if (window.location.protocol !== "http:" && window.location.protocol !== "https:") {
-        throw new Error("This page must be opened from a web server (http:// or https://), not from a file. " +
-          "Run 'python3 -m http.server 8000' in this folder and open http://localhost:8000/launch.html");
-      }
-      if (typeof FHIR === "undefined" || !FHIR.oauth2) {
-        throw new Error("The fhirclient script did not load. Check your internet connection and any ad blocker, then reload.");
+      if (!window.location.search.includes("iss=")) {
+        throw new Error(
+          "Please launch this app through the SMART Health IT sandbox."
+        );
       }
 
-      var options = {
+      if (typeof FHIR === "undefined" || !FHIR.oauth2) {
+        throw new Error("FHIR library failed to load.");
+      }
+
+      FHIR.oauth2.authorize({
         clientId: CLIENT_ID,
         scope: SCOPE,
-        redirectUri: new URL("index.html", window.location.href).href
-      };
-      if (!new URLSearchParams(window.location.search).get("iss")) {
-        options.fhirServiceUrl = DEFAULT_FHIR_SERVER;
-      }
-
-      FHIR.oauth2.authorize(options).catch(function (err) {
-        console.error(err);
-        fail("sign-in could not start. " + (err && err.message ? err.message : ""));
+        redirectUri: new URL(
+          "index.html",
+          window.location.href
+        ).href
+      }).catch(function(error) {
+        console.error(error);
+        showError(error.message || "Authorization failed.");
       });
-    } catch (err) {
-      console.error(err);
-      fail(err.message);
+
+    } catch (error) {
+      console.error(error);
+      showError(error.message);
     }
   </script>
 </body>
