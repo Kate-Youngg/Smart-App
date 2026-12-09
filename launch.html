@@ -4,54 +4,437 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Connecting to your health record</title>
-</head>
-<body>
-  <p id="status" role="status">Connecting to your health record...</p>
-  <div id="error" role="alert" hidden></div>
+  <title>Your active medications</title>
 
-  <script src="https://cdn.jsdelivr.net/npm/fhirclient@2.5.2/build/fhir-client.js"></script>
-
-  <script>
-    var CLIENT_ID = "my_web_app";
-
-    var SCOPE =
-      "launch openid fhirUser patient/MedicationRequest.read patient/Medication.read";
-
-    function showError(message) {
-      document.getElementById("status").hidden = true;
-      var box = document.getElementById("error");
-      box.textContent = "Unable to connect: " + message;
-      box.hidden = false;
+  <style>
+    :root {
+      --bg: #ffffff;
+      --surface: #f4f7f8;
+      --ink: #1b2a33;
+      --muted: #4a5b65;
+      --line: #b9c6cd;
+      --accent: #0b5c73;
+      --error: #8f1d14;
     }
+
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      font-size: 1.05rem;
+      line-height: 1.55;
+      color: var(--ink);
+      background: var(--bg);
+    }
+
+    main {
+      max-width: 48rem;
+      margin: auto;
+      padding: 2rem 1rem 3rem;
+    }
+
+    h1 {
+      font-size: 1.75rem;
+      margin-bottom: 1.5rem;
+    }
+
+    .message {
+      padding: 1rem;
+      background: var(--surface);
+      border-left: 5px solid var(--accent);
+      margin: 1rem 0;
+    }
+
+    .error {
+      background: #fdf1f0;
+      border-left-color: var(--error);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 1rem;
+    }
+
+    caption {
+      text-align: left;
+      color: var(--muted);
+      padding-bottom: .5rem;
+    }
+
+    th, td {
+      text-align: left;
+      vertical-align: top;
+      padding: .85rem .5rem;
+      border-bottom: 1px solid var(--line);
+    }
+
+    thead th {
+      color: var(--muted);
+      font-size: .95rem;
+    }
+
+    tbody th {
+      font-weight: 600;
+    }
+
+    .none {
+      color: var(--muted);
+      font-style: italic;
+    }
+
+    button {
+      font: inherit;
+      padding: .65rem 1rem;
+      border: 2px solid var(--accent);
+      border-radius: 6px;
+      background: white;
+      color: var(--accent);
+      cursor: pointer;
+      min-height: 44px;
+    }
+
+    .signout { margin-top: 2rem; }
+
+    @media (max-width: 36rem) {
+      th, td {
+        padding: .6rem .25rem;
+        font-size: .9rem;
+      }
+    }
+  </style>
+</head>
+
+<body>
+<main>
+
+  <p id="loading" role="status">
+    Loading your health information...
+  </p>
+
+  <section id="app" hidden>
+    <h1>Your active medications</h1>
+
+    <section id="meds-section" aria-busy="true">
+
+      <p id="meds-loading" role="status">
+        Retrieving your medications...
+      </p>
+
+      <div id="meds-error" class="message error"
+           role="alert" hidden></div>
+
+      <div id="meds-empty" class="message" hidden>
+        <strong>No active medications</strong>
+        There are currently no active medications on record.
+      </div>
+
+      <table id="meds-table" hidden>
+        <caption>Active medications on record.</caption>
+
+        <thead>
+          <tr>
+            <th scope="col">Medication</th>
+            <th scope="col">Directions</th>
+            <th scope="col">Prescribed</th>
+          </tr>
+        </thead>
+
+        <tbody id="meds-body"></tbody>
+      </table>
+
+    </section>
+
+    <div class="signout">
+      <button id="signout" type="button">Sign out</button>
+    </div>
+  </section>
+
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/fhirclient@2.5.2/build/fhir-client.js"></script>
+
+<script>
+  function el(id) {
+    return document.getElementById(id);
+  }
+
+  function show(id) {
+    el(id).hidden = false;
+  }
+
+  function hide(id) {
+    el(id).hidden = true;
+  }
+
+  // Retrieve active medication requests
+  async function fetchMedications(client) {
+
+    var patientId = client.patient.id;
+
+    if (!patientId) {
+      throw new Error("No patient was selected.");
+    }
+
+    var url =
+      "MedicationRequest?patient=" +
+      encodeURIComponent(patientId) +
+      "&status=active&_include=MedicationRequest:medication&_count=100";
+
+    var bundle = await client.request(url);
+
+    var requests = [];
+    var medications = {};
+
+    (bundle.entry || []).forEach(function(entry) {
+
+      var resource = entry.resource;
+
+      if (!resource) return;
+
+      if (resource.resourceType === "MedicationRequest") {
+        requests.push(resource);
+      }
+
+      if (resource.resourceType === "Medication") {
+        medications["Medication/" + resource.id] = resource;
+      }
+    });
+
+    return {
+      requests: requests,
+      medications: medications
+    };
+  }
+
+  // Find medication names
+  function conceptText(concept) {
+
+    if (!concept) return "";
+
+    if (concept.text) return concept.text;
+
+    var codings = concept.coding || [];
+
+    for (var i = 0; i < codings.length; i++) {
+      if (codings[i].display) {
+        return codings[i].display;
+      }
+    }
+
+    return "";
+  }
+
+  function medicationName(request, medications) {
+
+    var name = conceptText(request.medicationCodeableConcept);
+
+    if (name) return name;
+
+    var reference = request.medicationReference;
+
+    if (reference) {
+
+      var target = null;
+
+      if (reference.reference) {
+
+        if (reference.reference.charAt(0) === "#") {
+
+          target = (request.contained || []).find(function(item) {
+            return item.id === reference.reference.slice(1);
+          });
+
+        } else {
+
+          var key = reference.reference.replace(
+            /^.*\/(Medication\/[^\/]+)$/,
+            "$1"
+          );
+
+          target = medications[key] || null;
+        }
+      }
+
+      if (target) {
+        name = conceptText(target.code);
+      }
+
+      if (name) return name;
+
+      if (reference.display) return reference.display;
+    }
+
+    return "Medication name not available";
+  }
+
+  // Format medication directions
+  function directions(request) {
+
+    return (request.dosageInstruction || [])
+      .map(function(dosage) {
+        return dosage.text || dosage.patientInstruction || "";
+      })
+      .filter(Boolean)
+      .join("; ");
+  }
+
+  // Format dates
+  function formatDate(value) {
+
+    if (!value) return "";
+
+    var match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+
+    if (!match) return value;
+
+    var date = new Date(
+      Number(match[1]),
+      Number(match[2]) - 1,
+      Number(match[3])
+    );
+
+    return date.toLocaleDateString(undefined, {
+      year: "numeric",
+      month: "long",
+      day: "numeric"
+    });
+  }
+
+  // Create table cells safely
+  function addCell(row, value, emptyText, header) {
+
+    var cell = document.createElement(header ? "th" : "td");
+
+    if (header) {
+      cell.scope = "row";
+    }
+
+    if (value) {
+      cell.textContent = value;
+    } else {
+      cell.className = "none";
+      cell.textContent = emptyText;
+    }
+
+    row.appendChild(cell);
+  }
+
+  // Display medications
+  function renderMedications(data) {
+
+    hide("meds-loading");
+
+    el("meds-section").setAttribute("aria-busy", "false");
+
+    // Only display active medications
+    var list = data.requests.filter(function(request) {
+      return request.status === "active";
+    });
+
+    if (list.length === 0) {
+      show("meds-empty");
+      return;
+    }
+
+    // Newest prescriptions first
+    list.sort(function(a, b) {
+      return (b.authoredOn || "").localeCompare(a.authoredOn || "");
+    });
+
+    var body = el("meds-body");
+    body.innerHTML = "";
+
+    list.forEach(function(request) {
+
+      var row = document.createElement("tr");
+
+      addCell(
+        row,
+        medicationName(request, data.medications),
+        "Not recorded",
+        true
+      );
+
+      addCell(
+        row,
+        directions(request),
+        "Not recorded",
+        false
+      );
+
+      addCell(
+        row,
+        formatDate(request.authoredOn),
+        "Not recorded",
+        false
+      );
+
+      body.appendChild(row);
+    });
+
+    show("meds-table");
+  }
+
+  // Display errors
+  function renderError(error) {
+
+    console.error("Medication error:", error);
+
+    hide("meds-loading");
+
+    el("meds-section").setAttribute("aria-busy", "false");
+
+    el("meds-error").textContent =
+      "We could not load your medications. " +
+      (error.message || "Please try signing in again.");
+
+    show("meds-error");
+  }
+
+  // Start application
+  function onReady(client) {
+
+    if (!client || !client.patient || !client.patient.id) {
+      throw new Error("Patient information was not provided.");
+    }
+
+    hide("loading");
+    show("app");
+
+    fetchMedications(client)
+      .then(renderMedications)
+      .catch(renderError);
+  }
+
+  // Sign out
+  el("signout").addEventListener("click", function() {
 
     try {
-      if (!window.location.search.includes("iss=")) {
-        throw new Error(
-          "Please launch this app through the SMART Health IT sandbox."
-        );
-      }
+      sessionStorage.clear();
+    } catch (error) {}
 
-      if (typeof FHIR === "undefined" || !FHIR.oauth2) {
-        throw new Error("FHIR library failed to load.");
-      }
+    window.location.href = "launch.html";
+  });
 
-      FHIR.oauth2.authorize({
-        clientId: CLIENT_ID,
-        scope: SCOPE,
-        redirectUri: new URL(
-          "index.html",
-          window.location.href
-        ).href
-      }).catch(function(error) {
-        console.error(error);
-        showError(error.message || "Authorization failed.");
-      });
+  // Restore SMART authorization session
+  FHIR.oauth2.ready()
+    .then(onReady)
+    .catch(function(error) {
 
-    } catch (error) {
-      console.error(error);
-      showError(error.message);
-    }
-  </script>
+      console.error("SMART session error:", error);
+
+      hide("loading");
+
+      el("meds-section").setAttribute("aria-busy", "false");
+
+      show("app");
+
+      renderError(error);
+    });
+
+</script>
 </body>
 </html>
