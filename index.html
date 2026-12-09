@@ -74,6 +74,7 @@
     <p>Sign in to see your recent results and active medications.</p>
     <ul class="links">
       <li><a href="launch.html">Sign in</a></li>
+      <li><a href="health.html">Check app status</a></li>
     </ul>
   </section>
 
@@ -131,7 +132,7 @@
 
 </main>
 
-<script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/build/fhir-client.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/fhirclient@2.5.2/build/fhir-client.js"></script>
 <script>
   var LOINC = 'http://loinc.org';
   var CODES_HEIGHT = ['8302-2', '3137-7'];
@@ -144,16 +145,6 @@
   function el(id) { return document.getElementById(id); }
   function show(id) { el(id).hidden = false; }
   function hide(id) { el(id).hidden = true; }
-
-  function showError(id, title, detail) {
-    var box = el(id);
-    box.innerHTML = '';
-    var strong = document.createElement('strong');
-    strong.textContent = title;
-    box.appendChild(strong);
-    box.appendChild(document.createTextNode(detail));
-    box.hidden = false;
-  }
 
   // ---------- Patient identity ----------
 
@@ -169,7 +160,7 @@
   }
 
   function formatDate(value) {
-    if (!value) return 'Not recorded';
+    if (!value) return '';
     var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
     if (!m) return value;
     var d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
@@ -191,7 +182,7 @@
     el('id-name').textContent = formatName(patient);
     var gender = patient.gender ? patient.gender.charAt(0).toUpperCase() + patient.gender.slice(1) : 'Not recorded';
     el('id-gender').textContent = gender;
-    el('id-birth').textContent = formatDate(patient.birthDate);
+    el('id-birth').textContent = patient.birthDate ? formatDate(patient.birthDate) : 'Not recorded';
     el('id-age').textContent = formatAge(patient.birthDate);
   }
 
@@ -233,197 +224,228 @@
     return { value: q.value, unit: q.unit || q.code || '' };
   }
 
-  function formatQuantity(q) {
-    var parts = quantityParts(q);
-    if (!parts) return null;
-    return parts.unit ? (parts.value + ' ' + parts.unit) : String(parts.value);
-  }
-
   function simpleResult(list, codes) {
     var obs = latest(list, function (o) {
-      return hasAnyCode(o.code, codes) && quantityParts(o.valueQuantity) !== null;
+      return hasAnyCode(o.code, codes) && quantityParts(o.valueQuantity);
     });
-    if (!obs) return null;
-    return {
-      value: formatQuantity(obs.valueQuantity),
-      date: formatDate(obsDate(obs))
-    };
+    if (!obs) return { text: null, date: '' };
+    var q = quantityParts(obs.valueQuantity);
+    return { text: (q.value + ' ' + q.unit).trim(), date: obsDate(obs) };
   }
 
   function bloodPressureResult(list) {
-    // 1. Prefer a BP panel (85354-9) containing systolic & diastolic components
     var panel = latest(list, function (o) {
-      return hasCode(o.code, CODE_BP_PANEL) && Array.isArray(o.component);
+      var comps = o.component || [];
+      return comps.some(function (c) { return hasCode(c.code, CODE_SYSTOLIC) && quantityParts(c.valueQuantity); }) &&
+             comps.some(function (c) { return hasCode(c.code, CODE_DIASTOLIC) && quantityParts(c.valueQuantity); });
     });
+    var sys = null, dia = null, date = '';
     if (panel) {
-      var sysComp = panel.component.find(function (c) { return hasCode(c.code, CODE_SYSTOLIC); });
-      var diaComp = panel.component.find(function (c) { return hasCode(c.code, CODE_DIASTOLIC); });
-      var sys = quantityParts(sysComp && sysComp.valueQuantity);
-      var dia = quantityParts(diaComp && diaComp.valueQuantity);
-      if (sys && dia) {
-        var unit = sys.unit || dia.unit || 'mmHg';
-        return {
-          value: sys.value + '/' + dia.value + ' ' + unit,
-          date: formatDate(obsDate(panel))
-        };
-      }
+      var comps = panel.component || [];
+      var s = comps.find(function (c) { return hasCode(c.code, CODE_SYSTOLIC); });
+      var d = comps.find(function (c) { return hasCode(c.code, CODE_DIASTOLIC); });
+      sys = quantityParts(s && s.valueQuantity);
+      dia = quantityParts(d && d.valueQuantity);
+      date = obsDate(panel);
     }
-
-    // 2. Fallback to standalone systolic (8480-6) and diastolic (8462-4) observations
-    var sysObs = latest(list, function (o) { return hasCode(o.code, CODE_SYSTOLIC) && quantityParts(o.valueQuantity); });
-    var diaObs = latest(list, function (o) { return hasCode(o.code, CODE_DIASTOLIC) && quantityParts(o.valueQuantity); });
-    if (sysObs && diaObs) {
-      var s = quantityParts(sysObs.valueQuantity);
-      var d = quantityParts(diaObs.valueQuantity);
-      return {
-        value: s.value + '/' + d.value + ' ' + (s.unit || d.unit || 'mmHg'),
-        date: formatDate(obsDate(sysObs) >= obsDate(diaObs) ? obsDate(sysObs) : obsDate(diaObs))
-      };
+    if (!sys || !dia) {
+      var so = latest(list, function (o) { return hasCode(o.code, CODE_SYSTOLIC); });
+      var dobs = latest(list, function (o) { return hasCode(o.code, CODE_DIASTOLIC); });
+      sys = quantityParts(so && so.valueQuantity);
+      dia = quantityParts(dobs && dobs.valueQuantity);
+      date = so ? obsDate(so) : (dobs ? obsDate(dobs) : '');
     }
-    return null;
+    if (!sys || !dia) return { text: null, date: '' };
+    var unit = sys.unit || dia.unit;
+    return { text: (sys.value + '/' + dia.value + ' ' + unit).trim(), date: date };
   }
 
-  function renderObservations(list) {
-    var rows = [
-      { label: 'Height', data: simpleResult(list, CODES_HEIGHT) },
-      { label: 'Blood pressure', data: bloodPressureResult(list) },
-      { label: 'HDL cholesterol', data: simpleResult(list, CODES_HDL) },
-      { label: 'LDL cholesterol', data: simpleResult(list, CODES_LDL) }
-    ];
+  function addRow(label, result) {
+    var tr = document.createElement('tr');
+    var th = document.createElement('th');
+    th.scope = 'row';
+    th.textContent = label;
+    var tdValue = document.createElement('td');
+    var tdDate = document.createElement('td');
+    if (result.text) {
+      tdValue.className = 'value';
+      tdValue.textContent = result.text;
+      tdDate.textContent = result.date ? formatDate(result.date) : 'Date not recorded';
+    } else {
+      tdValue.className = 'none';
+      tdValue.textContent = 'Not recorded';
+      tdDate.textContent = '—';
+    }
+    tr.appendChild(th); tr.appendChild(tdValue); tr.appendChild(tdDate);
+    el('results-body').appendChild(tr);
+  }
 
-    var anyFound = rows.some(function (r) { return r.data !== null; });
+  function renderResults(list) {
     hide('results-loading');
     el('results-section').setAttribute('aria-busy', 'false');
-
-    if (!anyFound) {
-      show('results-empty');
-      return;
-    }
-
-    var tbody = el('results-body');
-    tbody.innerHTML = '';
-    rows.forEach(function (row) {
-      var tr = document.createElement('tr');
-      var th = document.createElement('th');
-      th.scope = 'row';
-      th.textContent = row.label;
-
-      var tdVal = document.createElement('td');
-      var tdDate = document.createElement('td');
-      if (row.data) {
-        tdVal.className = 'value';
-        tdVal.textContent = row.data.value;
-        tdDate.textContent = row.data.date;
-      } else {
-        tdVal.className = 'none';
-        tdVal.textContent = 'No recent result';
-        tdDate.textContent = '—';
-      }
-
-      tr.appendChild(th);
-      tr.appendChild(tdVal);
-      tr.appendChild(tdDate);
-      tbody.appendChild(tr);
-    });
+    if (!list.length) { show('results-empty'); return; }
+    el('results-body').innerHTML = '';
+    addRow('Height', simpleResult(list, CODES_HEIGHT));
+    addRow('Blood pressure', bloodPressureResult(list));
+    addRow('HDL', simpleResult(list, CODES_HDL));
+    addRow('LDL', simpleResult(list, CODES_LDL));
     show('results-table');
   }
 
-  // ---------- Medications ----------
+  function renderResultsError() {
+    hide('results-loading');
+    el('results-section').setAttribute('aria-busy', 'false');
+    el('results-error').textContent = 'Error: we could not load your results. Please refresh the page or sign in again.';
+    show('results-error');
+  }
 
-  function fetchMedications(client) {
+  // ---------- Active Medications ----------
+
+  function conceptLabel(concept) {
+    if (!concept) return '';
+    if (concept.text) return concept.text;
+    var codings = Array.isArray(concept.coding) ? concept.coding : [];
+    var withDisplay = codings.find(function (c) { return c && c.display; });
+    return withDisplay ? withDisplay.display : '';
+  }
+
+  function buildMedicationLookup(entries, requestResource) {
+    var map = {};
+    entries.forEach(function (e) {
+      var res = e && e.resource;
+      if (res && res.resourceType === 'Medication' && res.id) {
+        map['Medication/' + res.id] = res;
+        if (e.fullUrl) map[e.fullUrl] = res;
+      }
+    });
+    var contained = Array.isArray(requestResource && requestResource.contained) ? requestResource.contained : [];
+    contained.forEach(function (res) {
+      if (res && res.resourceType === 'Medication' && res.id) {
+        map['#' + res.id] = res;
+      }
+    });
+    return map;
+  }
+
+  function medicationName(medReq, entries) {
+    var inlineName = conceptLabel(medReq.medicationCodeableConcept);
+    if (inlineName) return inlineName;
+
+    var ref = medReq.medicationReference;
+    if (ref) {
+      if (ref.display) return ref.display;
+      if (ref.reference) {
+        var lookup = buildMedicationLookup(entries, medReq);
+        var target = lookup[ref.reference];
+        var refName = target && conceptLabel(target.code);
+        if (refName) return refName;
+      }
+    }
+    return 'Medication name not recorded';
+  }
+
+  function dosageSummary(medReq) {
+    var instructions = Array.isArray(medReq.dosageInstruction) ? medReq.dosageInstruction : [];
+    var texts = instructions.map(function (d) { return d && d.text; }).filter(Boolean);
+    return texts.length ? texts.join('; ') : 'See prescription label';
+  }
+
+  function fetchActiveMedications(client) {
     var url = 'MedicationRequest?patient=' + encodeURIComponent(client.patient.id) +
-      '&status=active&_sort=-authoredon&_count=100';
+      '&status=active&_include=MedicationRequest:medication&_sort=-authoredon&_count=100';
+
     return client.request(url).then(function (bundle) {
-      return (bundle && bundle.entry ? bundle.entry : [])
-        .map(function (e) { return e.resource; })
-        .filter(function (r) { return r && r.resourceType === 'MedicationRequest'; });
+      var entries = (bundle && Array.isArray(bundle.entry)) ? bundle.entry : [];
+      var activeRequests = entries
+        .map(function (e) { return e && e.resource; })
+        .filter(function (r) {
+          return r && r.resourceType === 'MedicationRequest' && r.status === 'active';
+        });
+
+      activeRequests.sort(function (a, b) {
+        return (b.authoredOn || '').localeCompare(a.authoredOn || '');
+      });
+
+      return activeRequests.map(function (req) {
+        return {
+          name: medicationName(req, entries),
+          instructions: dosageSummary(req),
+          authoredOn: req.authoredOn || ''
+        };
+      });
     });
   }
 
-  function medName(med) {
-    var cc = med.medicationCodeableConcept;
-    if (cc) {
-      if (cc.text) return cc.text;
-      if (Array.isArray(cc.coding) && cc.coding[0]) {
-        return cc.coding[0].display || cc.coding[0].code || 'Unnamed medication';
-      }
-    }
-    if (med.medicationReference && med.medicationReference.display) {
-      return med.medicationReference.display;
-    }
-    return 'Unnamed medication';
-  }
-
-  function medInstructions(med) {
-    if (Array.isArray(med.dosageInstruction) && med.dosageInstruction[0] && med.dosageInstruction[0].text) {
-      return med.dosageInstruction[0].text;
-    }
-    return 'See prescription label';
-  }
-
-  function renderMedications(list) {
+  function renderMedications(meds) {
     hide('meds-loading');
     el('meds-section').setAttribute('aria-busy', 'false');
+    if (!meds.length) { show('meds-empty'); return; }
 
-    if (!list.length) {
-      show('meds-empty');
-      return;
-    }
-
-    var tbody = el('meds-body');
-    tbody.innerHTML = '';
-    list.forEach(function (med) {
+    el('meds-body').innerHTML = '';
+    meds.forEach(function (med) {
       var tr = document.createElement('tr');
       var th = document.createElement('th');
       th.scope = 'row';
-      th.textContent = medName(med);
+      th.textContent = med.name;
 
       var tdInstr = document.createElement('td');
-      tdInstr.textContent = medInstructions(med);
+      tdInstr.textContent = med.instructions;
 
       var tdDate = document.createElement('td');
-      tdDate.textContent = formatDate(med.authoredOn);
+      tdDate.textContent = med.authoredOn ? formatDate(med.authoredOn) : 'Date not recorded';
 
       tr.appendChild(th);
       tr.appendChild(tdInstr);
       tr.appendChild(tdDate);
-      tbody.appendChild(tr);
+      el('meds-body').appendChild(tr);
     });
     show('meds-table');
   }
 
-  // ---------- App bootstrap & sign-out ----------
+  function renderMedicationsError() {
+    hide('meds-loading');
+    el('meds-section').setAttribute('aria-busy', 'false');
+    el('meds-error').textContent = 'Error: we could not load your active medications. Please refresh the page or sign in again.';
+    show('meds-error');
+  }
 
-  el('signout').addEventListener('click', function () {
-    sessionStorage.clear();
-    localStorage.clear();
-    hide('signed-in');
+  // ---------- Page flow ----------
+
+  function signOut() {
+    try { sessionStorage.clear(); } catch (e) { /* storage unavailable */ }
+    window.location.href = 'index.html';
+  }
+
+  function showSignedOut() {
+    clearTimeout(readyTimer);
+    hide('loading');
     show('signed-out');
-  });
+  }
 
-  FHIR.oauth2.ready().then(function (client) {
+  var readyTimer = setTimeout(showSignedOut, 8000);
+
+  function onReady(client) {
+    clearTimeout(readyTimer);
+
+    if (window.history && window.history.replaceState && window.location.search) {
+      window.history.replaceState({}, document.title, window.location.pathname);
+    }
+
     hide('loading');
     show('signed-in');
+    el('signout').addEventListener('click', signOut);
 
-    client.patient.read().then(renderIdentity).catch(function (err) {
-      showError('identity-error', 'Could not load patient details: ', err.message || String(err));
+    client.patient.read().then(renderIdentity).catch(function () {
+      hide('identity');
+      el('identity-error').textContent = 'Error: we could not load your details. Please refresh the page or sign in again.';
+      show('identity-error');
     });
 
-    fetchObservations(client).then(renderObservations).catch(function (err) {
-      hide('results-loading');
-      el('results-section').setAttribute('aria-busy', 'false');
-      showError('results-error', 'Could not load lab and vital results: ', err.message || String(err));
-    });
+    fetchObservations(client).then(renderResults).catch(renderResultsError);
+    fetchActiveMedications(client).then(renderMedications).catch(renderMedicationsError);
+  }
 
-    fetchMedications(client).then(renderMedications).catch(function (err) {
-      hide('meds-loading');
-      el('meds-section').setAttribute('aria-busy', 'false');
-      showError('meds-error', 'Could not load active medications: ', err.message || String(err));
-    });
-  }).catch(function () {
-    hide('loading');
-    show('signed-out');
-  });
+  FHIR.oauth2.ready().then(onReady, showSignedOut);
 </script>
 </body>
 </html>
