@@ -1,3 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Your health record</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --surface: #f4f7f8;
+      --ink: #1b2a33;
+      --muted: #4a5b65;
+      --line: #b9c6cd;
+      --accent: #0b5c73;
+      --error-bg: #fdf1f0;
+      --error-line: #8f1d14;
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+      font-size: 1.125rem;
+      line-height: 1.55;
+      color: var(--ink);
+      background: var(--bg);
+    }
+    main { max-width: 42rem; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
+    h1 { font-size: 1.75rem; line-height: 1.2; margin: 0 0 1.5rem; }
+    h2 { font-size: 1.25rem; margin: 2rem 0 0.75rem; padding-bottom: 0.4rem; border-bottom: 2px solid var(--accent); }
+    a, button { color: var(--accent); }
+    a:focus-visible, button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+    button {
+      font: inherit; background: var(--bg); border: 2px solid var(--accent);
+      border-radius: 6px; padding: 0.5rem 1rem; min-height: 44px; cursor: pointer;
+    }
+    .links { list-style: none; padding: 0; margin: 1rem 0; display: grid; gap: 0.75rem; }
+    .links a { display: inline-block; padding: 0.5rem 0; min-height: 44px; }
+
+    dl.identity { display: grid; grid-template-columns: max-content 1fr; gap: 0.5rem 1.25rem; margin: 0; }
+    dl.identity dt { font-weight: 600; color: var(--muted); }
+    dl.identity dd { margin: 0; }
+
+    table { width: 100%; border-collapse: collapse; }
+    caption { text-align: left; color: var(--muted); font-size: 1rem; padding-bottom: 0.5rem; }
+    th, td { text-align: left; vertical-align: top; padding: 0.75rem 0.5rem; border-bottom: 1px solid var(--line); }
+    thead th { font-size: 1rem; color: var(--muted); }
+    tbody th { font-weight: 600; }
+    .value { font-weight: 600; white-space: nowrap; }
+    .none { color: var(--muted); font-style: italic; }
+
+    .message { padding: 0.75rem 1rem; background: var(--surface); border-left: 6px solid var(--accent); margin: 1rem 0; }
+    .message.error { background: var(--error-bg); border-left-color: var(--error-line); }
+    .message strong { display: block; }
+
+    .signout { margin-top: 2.5rem; }
+
+    @media (max-width: 30rem) {
+      dl.identity { grid-template-columns: 1fr; gap: 0; }
+      dl.identity dd { margin-bottom: 0.75rem; }
+      th, td { padding: 0.6rem 0.25rem; }
+      .value { white-space: normal; }
+    }
+  </style>
+</head>
+<body>
+<main>
+
+  <div id="fatal-error" class="message error" role="alert" hidden></div>
+  <p id="loading" role="status">Loading your record…</p>
+
+  <!-- Signed-out view -->
+  <section id="signed-out" hidden>
+    <h1>Your health record</h1>
+    <p>Sign in to see your recent results and active medications.</p>
+    <ul class="links">
+      <li><a href="launch.html">Sign in</a></li>
+      <li><a href="health.html">Check app status</a></li>
+    </ul>
+  </section>
+
+  <!-- Signed-in view -->
+  <div id="signed-in" hidden>
+    <h1>Your health record</h1>
+
+    <section aria-labelledby="identity-heading">
+      <h2 id="identity-heading">About you</h2>
+      <div id="identity-error" class="message error" role="alert" hidden></div>
+      <dl class="identity" id="identity">
+        <dt>Name</dt><dd id="id-name"></dd>
+        <dt>Gender</dt><dd id="id-gender"></dd>
+        <dt>Birth date</dt><dd id="id-birth"></dd>
+        <dt>Age</dt><dd id="id-age"></dd>
+      </dl>
+    </section>
+
+    <section aria-labelledby="results-heading" aria-busy="true" id="results-section">
+      <h2 id="results-heading">Recent results</h2>
+      <p id="results-loading" role="status">Loading your results…</p>
+      <div id="results-error" class="message error" role="alert" hidden></div>
+      <div id="results-empty" class="message" hidden>
+        <strong>No results to show</strong>
+        This patient has no matching observations.
+      </div>
+      <table id="results-table" hidden>
+        <caption>Most recent result for each measurement.</caption>
+        <thead>
+          <tr><th scope="col">Measurement</th><th scope="col">Result</th><th scope="col">Date</th></tr>
+        </thead>
+        <tbody id="results-body"></tbody>
+      </table>
+    </section>
+
+    <section aria-labelledby="meds-heading" aria-busy="true" id="meds-section">
+      <h2 id="meds-heading">Active medications</h2>
+      <p id="meds-loading" role="status">Loading your active medications…</p>
+      <div id="meds-error" class="message error" role="alert" hidden></div>
+      <div id="meds-empty" class="message" hidden>
+        <strong>No active medications</strong>
+        This patient has no active medication orders on file.
+      </div>
+      <table id="meds-table" hidden>
+        <caption>Current prescriptions with an active status.</caption>
+        <thead>
+          <tr><th scope="col">Medication</th><th scope="col">Instructions</th><th scope="col">Prescribed</th></tr>
+        </thead>
+        <tbody id="meds-body"></tbody>
+      </table>
+    </section>
+
+    <div class="signout"><button type="button" id="signout">Sign out</button></div>
+  </div>
+
+</main>
+
+<script>
+  window.onerror = function (msg, src, line) {
+    var box = document.getElementById('fatal-error');
+    var loading = document.getElementById('loading');
+    if (loading) loading.hidden = true;
+    if (box) {
+      box.textContent = 'Page error: ' + msg + (line ? ' (line ' + line + ')' : '');
+      box.hidden = false;
+    }
+  };
+</script>
 <script src="https://cdn.jsdelivr.net/npm/fhirclient@2.5.2/build/fhir-client.js"></script>
 <script>
   var LOINC = 'http://loinc.org';
@@ -322,9 +468,4 @@
       show('identity-error');
     });
 
-    fetchObservations(client).then(renderResults).catch(renderResultsError);
-    fetchActiveMedications(client).then(renderMedications).catch(renderMedicationsError);
-  }
-
-  FHIR.oauth2.ready().then(onReady, showSignedOut);
-</script>
+    fetchObservations(client).then(renderResults).catch(renderResultsError
